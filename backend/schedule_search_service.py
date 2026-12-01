@@ -33,6 +33,9 @@ class TripRepository(Protocol):
 
 class ScheduleSearchService:
     MAX_RESULTS = 5
+    # Mérsékelt átszállási büntetés (másodpercben): ha egy 2 átszállásos útvonal
+    # több mint 3 perccel gyorsabb egy 1 átszállásosnál, előre kerül a listában.
+    TRANSFER_PENALTY_SECONDS = 180
 
     def __init__(self, repository: TripRepository):
         self._repo = repository
@@ -87,11 +90,16 @@ class ScheduleSearchService:
                         "transport_mode": t.get("transport_mode", ""),
                         "operator": t.get("operator", ""),
                         "origin_station": t.get("origin_station", ""),
+                        "origin_lat": t.get("origin_lat"),
+                        "origin_lon": t.get("origin_lon"),
                         "departure_time": t.get("departure_time", ""),
                         "destination_station": t.get("destination_station", ""),
+                        "destination_lat": t.get("destination_lat"),
+                        "destination_lon": t.get("destination_lon"),
                         "arrival_time": t.get("arrival_time", ""),
                         "bikes_allowed": t.get("bikes_allowed", 0),
                         "wheelchair_accessible": t.get("wheelchair_accessible", 0),
+                        "shape_points": t.get("shape_points", []),
                     }
                 ]
             direct_journeys.append(j)
@@ -119,7 +127,7 @@ class ScheduleSearchService:
 
         total_found = len(all_journeys)
 
-        # 3. Intelligens rendezés
+        # 3. Gyorsaságra optimalizált intelligens rendezés
         ref_sec = time_to_seconds(departure_time_from) if departure_time_from else 0
 
         def calculate_journey_sort_key(journey: dict):
@@ -135,8 +143,10 @@ class ScheduleSearchService:
                 arr_sec += 24 * 3600
 
             arrival_offset = arr_sec - ref_sec
+            travel_duration = arr_sec - dep_sec
             transfers = journey.get("transfers", 0)
-            return (arrival_offset, transfers, dep_sec)
+            effective_arrival_offset = arrival_offset + (transfers * self.TRANSFER_PENALTY_SECONDS)
+            return (effective_arrival_offset, travel_duration, transfers, dep_sec)
 
         if max_transfers == 0:
             sorted_journeys = sorted(
