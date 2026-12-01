@@ -119,7 +119,7 @@ class ScheduleSearchService:
 
         total_found = len(all_journeys)
 
-        # 3. Intelligens rendezés (1. legkorábbi érkezés, 2. legrövidebb menetidő, 3. kevesebb átszállás)
+        # 3. Intelligens rendezés
         ref_sec = time_to_seconds(departure_time_from) if departure_time_from else 0
 
         def calculate_journey_sort_key(journey: dict):
@@ -135,9 +135,8 @@ class ScheduleSearchService:
                 arr_sec += 24 * 3600
 
             arrival_offset = arr_sec - ref_sec
-            total_duration_sec = max(0, arr_sec - dep_sec)
             transfers = journey.get("transfers", 0)
-            return (arrival_offset, total_duration_sec, transfers, dep_sec)
+            return (arrival_offset, transfers, dep_sec)
 
         if max_transfers == 0:
             sorted_journeys = sorted(

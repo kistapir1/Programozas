@@ -407,7 +407,7 @@ class DbTripRepository:
             origin,
             destination,
             transport_modes,
-            limit=18,
+            limit=12,
             bikes_allowed=bikes_allowed,
             wheelchair_accessible=wheelchair_accessible,
             wheelchair_boarding=wheelchair_boarding,
@@ -415,7 +415,6 @@ class DbTripRepository:
 
         found_journeys: list[dict] = []
         seen_combos: set[tuple[str, str, str, str]] = set()
-        max_wait_seconds = max(25 * 60, min_transfer_seconds + 15 * 60)
 
         ref_sec = time_to_seconds(departure_time_from) if departure_time_from else 0
 
@@ -430,7 +429,7 @@ class DbTripRepository:
                 hub_from,
                 transport_modes,
                 departure_time_from,
-                limit=6,
+                limit=3,
                 bikes_allowed=bikes_allowed,
                 wheelchair_accessible=wheelchair_accessible,
                 wheelchair_boarding=wheelchair_boarding,
@@ -452,7 +451,7 @@ class DbTripRepository:
                     destination,
                     transport_modes,
                     leg2_min_dep,
-                    limit=3,
+                    limit=2,
                     bikes_allowed=bikes_allowed,
                     wheelchair_accessible=wheelchair_accessible,
                     wheelchair_boarding=wheelchair_boarding,
@@ -460,13 +459,6 @@ class DbTripRepository:
 
                 for leg2 in leg2_candidates:
                     if leg1.get("trip_id") == leg2.get("trip_id"):
-                        continue
-
-                    l1_arr_sec = time_to_seconds(leg1["arrival_time"])
-                    l2_dep_sec = time_to_seconds(leg2["departure_time"])
-                    if l2_dep_sec < l1_arr_sec:
-                        l2_dep_sec += 24 * 3600
-                    if (l2_dep_sec - l1_arr_sec) > max_wait_seconds:
                         continue
 
                     combo_key = (
@@ -526,36 +518,27 @@ class DbTripRepository:
                     }
                     found_journeys.append(journey)
 
-        # Ha 2 átszállás engedélyezett, mindig keresünk 2 átszállásos alternatívákat is,
-        # hogy a korábbi érkezésű / rövidebb menetidejű útvonalak versenyben legyenek:
-        if max_transfers >= 2 and len(hubs) >= 2:
-            for i in range(min(3, len(hubs))):
-                for j in range(min(5, len(hubs))):
-                    if i == j:
-                        continue
-                    h1_from = hubs[i]["from_stop_name"]
-                    h1_to = hubs[i]["to_stop_name"]
-                    h2_from = hubs[j]["from_stop_name"]
-                    h2_to = hubs[j]["to_stop_name"]
-                    if h1_to == h2_from:
-                        continue
-
+        # Ha 2 átszállás engedélyezett és kevés a találat:
+        if max_transfers >= 2 and len(found_journeys) < 3 and len(hubs) >= 2:
+            for i in range(min(2, len(hubs))):
+                for j in range(i + 1, min(4, len(hubs))):
+                    h1 = hubs[i]["from_stop_name"]
+                    h2 = hubs[j]["to_stop_name"]
                     leg1_candidates = self.find_trips(
                         origin,
-                        h1_from,
+                        h1,
                         transport_modes,
                         departure_time_from,
-                        limit=3,
+                        limit=2,
                         bikes_allowed=bikes_allowed,
                         wheelchair_accessible=wheelchair_accessible,
                         wheelchair_boarding=wheelchair_boarding,
                     )
                     for leg1 in leg1_candidates:
-                        transfer1_sec = max(hubs[i]["walk_seconds"], min_transfer_seconds)
-                        mid_dep = add_seconds_to_time(leg1["arrival_time"], transfer1_sec)
+                        mid_dep = add_seconds_to_time(leg1["arrival_time"], max(120, min_transfer_seconds))
                         mid_trips = self.find_trips(
-                            h1_to,
-                            h2_from,
+                            h1,
+                            h2,
                             transport_modes,
                             mid_dep,
                             limit=2,
@@ -564,33 +547,18 @@ class DbTripRepository:
                             wheelchair_boarding=wheelchair_boarding,
                         )
                         for mid in mid_trips:
-                            l1_arr_sec = time_to_seconds(leg1["arrival_time"])
-                            mid_dep_sec = time_to_seconds(mid["departure_time"])
-                            if mid_dep_sec < l1_arr_sec:
-                                mid_dep_sec += 24 * 3600
-                            if (mid_dep_sec - l1_arr_sec) > max_wait_seconds:
-                                continue
-
-                            transfer2_sec = max(hubs[j]["walk_seconds"], min_transfer_seconds)
-                            leg3_dep = add_seconds_to_time(mid["arrival_time"], transfer2_sec)
+                            leg3_dep = add_seconds_to_time(mid["arrival_time"], max(120, min_transfer_seconds))
                             leg3_candidates = self.find_trips(
-                                h2_to,
+                                h2,
                                 destination,
                                 transport_modes,
                                 leg3_dep,
-                                limit=2,
+                                limit=1,
                                 bikes_allowed=bikes_allowed,
                                 wheelchair_accessible=wheelchair_accessible,
                                 wheelchair_boarding=wheelchair_boarding,
                             )
                             for leg3 in leg3_candidates:
-                                mid_arr_sec = time_to_seconds(mid["arrival_time"])
-                                l3_dep_sec = time_to_seconds(leg3["departure_time"])
-                                if l3_dep_sec < mid_arr_sec:
-                                    l3_dep_sec += 24 * 3600
-                                if (l3_dep_sec - mid_arr_sec) > max_wait_seconds:
-                                    continue
-
                                 journey = {
                                     "trip_id": leg1["trip_id"],
                                     "route_short_name": f"{leg1['route_short_name']} → {mid['route_short_name']} → {leg3['route_short_name']}",
@@ -626,7 +594,7 @@ class DbTripRepository:
                                             "departure_time": mid["departure_time"],
                                             "destination_station": mid["destination_station"],
                                             "arrival_time": mid["arrival_time"],
-                                            "walk_seconds_before": transfer1_sec,
+                                            "walk_seconds_before": max(120, min_transfer_seconds),
                                             "transfer_station": leg1["destination_station"],
                                             "bikes_allowed": mid.get("bikes_allowed", 0),
                                             "wheelchair_accessible": mid.get("wheelchair_accessible", 0),
@@ -640,7 +608,7 @@ class DbTripRepository:
                                             "departure_time": leg3["departure_time"],
                                             "destination_station": leg3["destination_station"],
                                             "arrival_time": leg3["arrival_time"],
-                                            "walk_seconds_before": transfer2_sec,
+                                            "walk_seconds_before": max(120, min_transfer_seconds),
                                             "transfer_station": mid["destination_station"],
                                             "bikes_allowed": leg3.get("bikes_allowed", 0),
                                             "wheelchair_accessible": leg3.get("wheelchair_accessible", 0),
