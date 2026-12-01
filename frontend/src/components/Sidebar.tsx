@@ -99,7 +99,7 @@ function Sidebar({ onSearch }: SidebarProps) {
       {/* ── Dropdown menük ─────────────────────────────────────────────── */}
       <div className="dropdown-group">
         {/* Közlekedési eszköz választó checkboxokkal */}
-        <Dropdown title="Közlekedési eszköz" defaultOpen>
+        <Dropdown title="Közlekedési eszköz">
           <CheckboxGroup options={TRANSPORT_OPTIONS} onChange={setSelectedModes} />
         </Dropdown>
 

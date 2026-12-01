@@ -1,0 +1,168 @@
+/* ===== Profile Panel ===== */
+.profile-panel {
+  width: clamp(400px, 40vw, 560px);
+}
+
+.profile-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.profile-value {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #0d1f3c;
+}
+
+.profile-username-display {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-edit-icon {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 5px;
+}
+
+.profile-edit-form {
+  margin-top: 12px;
+}
+
+.profile-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.profile-cancel-btn {
+  padding: 10px 16px;
+  border: 1px solid #888;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.profile-cancel-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Profilon belüli fülek */
+.profile-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
+  border-bottom: 1px solid #e5e7eb;
+  margin-bottom: 20px;
+}
+
+.profile-tab {
+  position: relative;
+  padding: 12px 4px;
+  border: none;
+  background: transparent;
+  color: #333;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.profile-tab.active {
+  color: #244cbd;
+}
+
+.profile-tab.active::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: #2858d9;
+  border-radius: 3px 3px 0 0;
+}
+
+.profile-tab-content {
+  width: 100%;
+}
+
+/* Barátlista és kérelmek */
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f3f5f9;
+}
+
+.profile-list-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.friend-accept-btn,
+.friend-reject-btn {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 7px;
+  color: white;
+  font-size: 18px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.friend-accept-btn {
+  background: #16a34a;
+}
+
+.friend-reject-btn {
+  background: #dc2626;
+}
+
+.friend-cancel-btn,
+.friend-remove-btn {
+  padding: 7px 12px;
+  border: none;
+  border-radius: 6px;
+  background: #dc2626;
+  color: white;
+  cursor: pointer;
+}
+
+.profile-empty {
+  color: #777;
+  padding: 12px 0;
+}
+
+.profile-list button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Mobilnézet */
+@media (max-width: 480px) {
+  .profile-tabs {
+    gap: 10px;
+  }
+
+  .profile-tab {
+    font-size: 13px;
+  }
+}

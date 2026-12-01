@@ -1,0 +1,170 @@
+/* ===== Navigation Bar ===== */
+.top-navbar {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0 2rem;
+  background: rgba(13, 31, 60, 0.85);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.top-navbar .nav-brand {
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.03em;
+}
+
+.top-navbar .nav-link {
+  color: #94a3b8;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 0.4rem 0.2rem;
+  transition: color 0.2s;
+}
+
+.top-navbar .nav-link:hover,
+.top-navbar .nav-link.active {
+  color: #ffffff;
+}
+
+.top-navbar .auth-link {
+  margin-left: auto;
+}
+
+/* ===== Navbar – bejelentkezett állapot ===== */
+.nav-user-area {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.nav-search-wrapper {
+  position: relative;
+}
+
+.nav-search {
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 0.85rem;
+  outline: none;
+  width: 180px;
+  transition: width 0.2s, border-color 0.2s;
+}
+
+.nav-search:focus {
+  width: 220px;
+  border-color: #3b82f6;
+}
+
+.nav-search::placeholder {
+  color: #94a3b8;
+}
+
+.nav-search-dropdown {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 40;
+  width: max(220px, 100%);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 0.35rem;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 10px;
+  background: #10233f;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.nav-search-dropdown ul {
+  list-style: none;
+}
+
+.nav-search-dropdown li,
+.nav-search-message {
+  padding: 0.6rem 0.7rem;
+  color: #e2e8f0;
+  font-size: 0.85rem;
+}
+
+.nav-search-dropdown li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-radius: 6px;
+}
+
+.nav-search-dropdown li + li {
+  margin-top: 0.15rem;
+}
+
+.nav-search-dropdown li:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-friend-request-btn {
+  flex-shrink: 0;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.nav-friend-request-btn:disabled {
+  background: #475569;
+  cursor: default;
+}
+
+.nav-search-error {
+  color: #fca5a5;
+}
+
+.nav-icon-btn {
+  background: none;
+  border: none;
+  color: #cbd5e1;
+  font-size: 0.85rem;
+  cursor: pointer;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition: background 0.2s, color 0.2s;
+}
+
+.nav-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.nav-logout-btn {
+  background: #ef4444;
+  border: none;
+  color: #ffffff;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, transform 0.15s;
+  flex-shrink: 0;
+}
+
+.nav-logout-btn:hover {
+  background: #dc2626;
+  transform: scale(1.05);
+}

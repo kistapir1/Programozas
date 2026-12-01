@@ -9,6 +9,7 @@ from schedule_search_service import ScheduleSearchService
 from auth import router as auth_router
 from friends import router as friends_router
 from profile import router as profile_router
+from saved_routes import router as saved_routes_router
 from users import router as users_router
 
 app = FastAPI(title="Menetrend Kereső API", version="1.0.0")
@@ -26,6 +27,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(friends_router)
 app.include_router(profile_router)
+app.include_router(saved_routes_router)
 app.include_router(users_router)
 
 # Keresési kérés struktúrája a frontend felől

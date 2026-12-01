@@ -1,0 +1,71 @@
+/* ===== Auth Panel (Belépés / Regisztráció) ===== */
+.auth-panel {
+  width: clamp(560px, 60vw, 820px);
+  background: #ffffff;
+  color: #1a202c;
+  border-radius: 12px;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+  padding: 1.75rem 2rem 2rem;
+  position: relative;
+}
+
+.auth-back-btn {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 1.25rem;
+}
+
+.auth-split {
+  display: flex;
+  align-items: stretch;
+  gap: 1.75rem;
+}
+
+.auth-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.auth-col-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #0d1f3c;
+  margin-bottom: 0.25rem;
+}
+
+.auth-divider {
+  width: 1px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.auth-success-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  border-radius: 8px;
+  padding: 0.65rem 1rem;
+  font-size: 0.9rem;
+  margin-bottom: 1.25rem;
+}
+
+.auth-success-close {
+  background: none;
+  border: none;
+  color: #166534;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.25rem;
+}

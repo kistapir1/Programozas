@@ -1,57 +1,25 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import Navbar from "./components/Navbar";
-import AuthPanel, {type AuthResponse} from "./components/AuthPanel";
+import AuthPanel, { type AuthResponse } from "./components/AuthPanel";
 import Profile from "./components/Profile";
 import RouteMapModal from "./components/RouteMapModal";
+import RouteResultCard, {
+  getRouteKey,
+  type SavedRouteItem,
+  type ScheduleResult,
+} from "./components/RouteResultCard";
+import SavedRoutesPanel from "./components/SavedRoutesPanel";
+import ShareRouteModal from "./components/ShareRouteModal";
+import {
+  getCachedUserRoutes,
+  parseJwtUser,
+  saveCachedUserRoutes,
+} from "./utils/offlineRoutesDb";
 import "./index.css";
 
 // Az API végpont base URL-je
 const API_BASE = "http://localhost:8000";
-
-interface Leg {
-  route_short_name: string;
-  route_long_name: string;
-  transport_mode: string;
-  operator: string;
-  origin_station: string;
-  origin_lat?: number | null;
-  origin_lon?: number | null;
-  departure_time: string;
-  destination_station: string;
-  destination_lat?: number | null;
-  destination_lon?: number | null;
-  arrival_time: string;
-  walk_seconds_before?: number;
-  transfer_station?: string;
-  bikes_allowed?: number;
-  wheelchair_accessible?: number;
-  shape_points?: [number, number][];
-}
-
-// Egy menetrend-találat típusa (a backend által visszaadott mezők)
-interface ScheduleResult {
-  trip_id: number | string;
-  route_short_name: string;
-  route_long_name: string;
-  transport_mode: string;
-  operator: string;
-  origin_station: string;
-  origin_lat?: number | null;
-  origin_lon?: number | null;
-  departure_time: string;
-  destination_station: string;
-  destination_lat?: number | null;
-  destination_lon?: number | null;
-  arrival_time: string;
-  transfers?: number;
-  walk_seconds_before?: number;
-  transfer_station?: string;
-  bikes_allowed?: number;
-  wheelchair_accessible?: number;
-  shape_points?: [number, number][];
-  legs?: Leg[];
-}
 
 interface SearchParams {
   origin: string;
@@ -77,20 +45,9 @@ interface UserSearchResponse {
   results: UserSearchHit[];
 }
 
-// Transport mode → Magyar szöveg + ikon (közvetlenül az adatbázisbeli route_types.type_name szerint)
-const MODE_LABELS: Record<string, { label: string; icon: string }> = {
-  "Metró":                 { label: "Metró",     icon: "🚇" },
-  "Villamos":              { label: "Villamos",  icon: "🚋" },
-  "Busz":                  { label: "Busz",      icon: "🚌" },
-  "Trolibusz":             { label: "Trolibusz", icon: "🚎" },
-  "Elővárosi vasút / HÉV": { label: "HÉV",       icon: "🚆" },
-  "Komp":                  { label: "Komp",      icon: "⛴️" },
-  "Vasút":                 { label: "Vasút",     icon: "🚆" },
-};
-
-function formatDisplayTime(time: string): string {
-  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(time);
-  return match ? `${match[1].padStart(2, "0")}:${match[2]}` : time;
+interface UserRoutesResponse {
+  saved: SavedRouteItem[];
+  shared: SavedRouteItem[];
 }
 
 function App() {
@@ -100,11 +57,89 @@ function App() {
   const [searched, setSearched] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showSavedRoutes, setShowSavedRoutes] = useState(false);
   const [mapRoute, setMapRoute] = useState<ScheduleResult | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(
-    () => localStorage.getItem("access_token")
+  const [shareRouteTarget, setShareRouteTarget] = useState<SavedRouteItem | null>(null);
+  const [lastSearchParams, setLastSearchParams] = useState<SearchParams | null>(null);
+  const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
+  const [sharedRoutes, setSharedRoutes] = useState<SavedRouteItem[]>([]);
+  const [routesLoading, setRoutesLoading] = useState(false);
+  const [routesError, setRoutesError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
   );
-  const [currentUser, setCurrentUser] = useState<AuthResponse["user"] | null>(null);
+  const [isRoutesOffline, setIsRoutesOffline] = useState(false);
+  const [offlineCachedAt, setOfflineCachedAt] = useState<string | null>(null);
+  const [savingRouteKeys, setSavingRouteKeys] = useState<Record<string, boolean>>({});
+  const [saveRouteError, setSaveRouteError] = useState<string | null>(null);
+  const [deletingRouteIds, setDeletingRouteIds] = useState<Record<number, boolean>>({});
+  const [accessToken, setAccessToken] = useState<string | null>(() => {
+    localStorage.removeItem("access_token");
+    return sessionStorage.getItem("access_token");
+  });
+  const [currentUser, setCurrentUser] = useState<AuthResponse["user"] | null>(() => {
+    const token = sessionStorage.getItem("access_token");
+    if (!token) return null;
+    const jwtUser = parseJwtUser(token);
+    return jwtUser ? { user_id: jwtUser.userId, username: jwtUser.username, email: "" } : null;
+  });
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => {
+      setIsOnline(false);
+      setMapRoute(null);
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken || (currentUser && currentUser.email)) return;
+
+    const controller = new AbortController();
+    fetch(`${API_BASE}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (res.status === 401 || res.status === 403) {
+          throw new Error("UNAUTHORIZED");
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+        return res.json();
+      })
+      .then((user: AuthResponse["user"]) => {
+        setCurrentUser(user);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof Error && err.message === "UNAUTHORIZED") {
+          sessionStorage.removeItem("access_token");
+          setAccessToken(null);
+          setCurrentUser(null);
+          return;
+        }
+        const jwtUser = parseJwtUser(accessToken);
+        if (jwtUser && !currentUser) {
+          setCurrentUser({
+            user_id: jwtUser.userId,
+            username: jwtUser.username,
+            email: "",
+          });
+        }
+      });
+
+    return () => controller.abort();
+  }, [accessToken, currentUser]);
   const [userSearchQuery, setUserSearchQuery] = useState("");
   const [userSearchResults, setUserSearchResults] = useState<UserSearchHit[]>([]);
   const [userSearchLoading, setUserSearchLoading] = useState(false);
@@ -164,26 +199,231 @@ function App() {
     };
   }, [accessToken, userSearchQuery]);
 
+  const getRouteCacheIdentity = useCallback((token: string) => {
+    const jwtUser = parseJwtUser(token);
+    const user = currentUserRef.current;
+    return {
+      userId: user?.user_id ?? jwtUser?.userId ?? null,
+      username: user?.username ?? jwtUser?.username ?? null,
+    };
+  }, []);
+
+  const persistRoutesToCache = useCallback(
+    (token: string, nextSaved: SavedRouteItem[], nextShared: SavedRouteItem[]) => {
+      const { userId, username } = getRouteCacheIdentity(token);
+      if (userId != null && username) {
+        void saveCachedUserRoutes({
+          userId,
+          username,
+          saved: nextSaved,
+          shared: nextShared,
+        });
+      }
+    },
+    [getRouteCacheIdentity]
+  );
+
+  const fetchUserRoutes = useCallback(
+    async (token: string) => {
+      setRoutesLoading(true);
+      setRoutesError(null);
+
+      const loadFromOfflineCache = async () => {
+        const identity = getRouteCacheIdentity(token);
+        const cached = await getCachedUserRoutes(identity);
+        if (cached) {
+          setSavedRoutes(cached.saved ?? []);
+          setSharedRoutes(cached.shared ?? []);
+          setIsRoutesOffline(true);
+          setOfflineCachedAt(cached.updatedAt);
+          setMapRoute(null);
+          setRoutesError(null);
+        } else {
+          setIsRoutesOffline(true);
+          setOfflineCachedAt(null);
+          setMapRoute(null);
+          setRoutesError(
+            "Hálózati hiba történt, és ehhez a fiókhoz még nincs offline gyorsítótárazott útvonal."
+          );
+        }
+      };
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await loadFromOfflineCache();
+        setRoutesLoading(false);
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE}/api/routes`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (response.status === 401 || response.status === 403) {
+          sessionStorage.removeItem("access_token");
+          setAccessToken(null);
+          setCurrentUser(null);
+          setSavedRoutes([]);
+          setSharedRoutes([]);
+          return;
+        }
+        if (!response.ok) {
+          const err = await response.json().catch(() => null);
+          throw new Error(
+            typeof err?.detail === "string"
+              ? err.detail
+              : `Nem sikerült betölteni a mentett útvonalakat (HTTP ${response.status}).`
+          );
+        }
+        const data: UserRoutesResponse = await response.json();
+        const nextSaved = data.saved ?? [];
+        const nextShared = data.shared ?? [];
+        setSavedRoutes(nextSaved);
+        setSharedRoutes(nextShared);
+        setIsRoutesOffline(false);
+        setOfflineCachedAt(null);
+        persistRoutesToCache(token, nextSaved, nextShared);
+      } catch (e: unknown) {
+        const isNetworkFailure =
+          e instanceof TypeError ||
+          (typeof navigator !== "undefined" && !navigator.onLine);
+        if (isNetworkFailure) {
+          await loadFromOfflineCache();
+        } else {
+          setRoutesError(e instanceof Error ? e.message : "Ismeretlen hiba történt.");
+        }
+      } finally {
+        setRoutesLoading(false);
+      }
+    },
+    [getRouteCacheIdentity, persistRoutesToCache]
+  );
+
+  useEffect(() => {
+    if (!accessToken) {
+      setSavedRoutes([]);
+      setSharedRoutes([]);
+      setRoutesError(null);
+      setIsRoutesOffline(false);
+      setOfflineCachedAt(null);
+      return;
+    }
+    void fetchUserRoutes(accessToken);
+  }, [accessToken, isOnline, fetchUserRoutes]);
+
+  const savedRouteKeys = useMemo(
+    () => new Set(savedRoutes.map((item) => getRouteKey(item.snapshot))),
+    [savedRoutes]
+  );
+
   const handleLoginSuccess = (auth: AuthResponse) => {
-    localStorage.setItem("access_token", auth.access_token);
+    sessionStorage.setItem("access_token", auth.access_token);
     setAccessToken(auth.access_token);
     setCurrentUser(auth.user);
     setFriendRequestStates({});
     setFriendRequestError(null);
+    setSaveRouteError(null);
     setShowAuth(false);
   };
 
-  const handleRegisterSuccess = (auth: AuthResponse) => {};
+  const handleRegisterSuccess = () => {};
 
   // Kijelentkezés
   const handleLogout = () => {
+    sessionStorage.removeItem("access_token");
     localStorage.removeItem("access_token");
     setAccessToken(null);
     setCurrentUser(null);
     setUserSearchQuery("");
     setFriendRequestStates({});
     setFriendRequestError(null);
+    setSavedRoutes([]);
+    setSharedRoutes([]);
+    setSaveRouteError(null);
+    setIsRoutesOffline(false);
+    setOfflineCachedAt(null);
+    setShareRouteTarget(null);
     setShowProfile(false);
+    setShowSavedRoutes(false);
+  };
+
+  const handleSaveRoute = async (route: ScheduleResult) => {
+    if (!accessToken) return;
+    const key = getRouteKey(route);
+    setSavingRouteKeys((prev) => ({ ...prev, [key]: true }));
+    setSaveRouteError(null);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/routes/save`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          snapshot: route,
+          transport_modes: lastSearchParams?.transport_modes ?? null,
+          max_transfers: lastSearchParams?.max_transfers ?? null,
+        }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(
+          typeof data?.detail === "string"
+            ? data.detail
+            : `Az útvonal mentése nem sikerült (HTTP ${response.status}).`
+        );
+      }
+      const savedItem: SavedRouteItem = await response.json();
+      setSavedRoutes((prev) => {
+        const nextSaved = prev.some((item) => item.id === savedItem.id)
+          ? prev
+          : [savedItem, ...prev];
+        persistRoutesToCache(accessToken, nextSaved, sharedRoutes);
+        return nextSaved;
+      });
+    } catch (e: unknown) {
+      setSaveRouteError(e instanceof Error ? e.message : "Ismeretlen hiba történt.");
+    } finally {
+      setSavingRouteKeys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
+  const handleDeleteSavedRoute = async (routeId: number) => {
+    if (!accessToken) return;
+    setDeletingRouteIds((prev) => ({ ...prev, [routeId]: true }));
+    setRoutesError(null);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/routes/${routeId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(
+          typeof data?.detail === "string"
+            ? data.detail
+            : `Az útvonal törlése nem sikerült (HTTP ${response.status}).`
+        );
+      }
+      const nextSaved = savedRoutes.filter((item) => item.id !== routeId);
+      const nextShared = sharedRoutes.filter((item) => item.id !== routeId);
+      setSavedRoutes(nextSaved);
+      setSharedRoutes(nextShared);
+      persistRoutesToCache(accessToken, nextSaved, nextShared);
+    } catch (e: unknown) {
+      setRoutesError(e instanceof Error ? e.message : "Ismeretlen hiba történt.");
+    } finally {
+      setDeletingRouteIds((prev) => {
+        const next = { ...prev };
+        delete next[routeId];
+        return next;
+      });
+    }
   };
 
   const handleSendFriendRequest = async (target: UserSearchHit) => {
@@ -221,8 +461,10 @@ function App() {
       return;
     }
 
+    setLastSearchParams(params);
     setLoading(true);
     setError(null);
+    setSaveRouteError(null);
     setSearched(true);
 
     try {
@@ -250,11 +492,26 @@ function App() {
   return (
     <>
       <Navbar 
-        onAuthClick={() => setShowAuth(true)}
+        onAuthClick={() => {
+          setShowAuth(true);
+          setShowProfile(false);
+          setShowSavedRoutes(false);
+        }}
         isLoggedIn={Boolean(accessToken)}
         onLogout={handleLogout}
-        onProfileClick={() => setShowProfile(true)}
-        onSavedRoutesClick={() => console.log("Mentett útvonalak – TODO")}
+        onProfileClick={() => {
+          setShowProfile(true);
+          setShowAuth(false);
+          setShowSavedRoutes(false);
+        }}
+        onSavedRoutesClick={() => {
+          setShowSavedRoutes(true);
+          setShowAuth(false);
+          setShowProfile(false);
+          if (accessToken) {
+            void fetchUserRoutes(accessToken);
+          }
+        }}
         userSearchQuery={userSearchQuery}
         userSearchResults={userSearchResults}
         userSearchLoading={userSearchLoading}
@@ -276,6 +533,22 @@ function App() {
         ): showProfile ? (
           <div className="app-shell">
             <Profile user={currentUser} accessToken={accessToken} onBack={() => setShowProfile(false)} />
+          </div>
+        ): showSavedRoutes ? (
+          <div className="app-shell">
+            <SavedRoutesPanel
+              savedRoutes={savedRoutes}
+              sharedRoutes={sharedRoutes}
+              loading={routesLoading}
+              error={routesError}
+              isOffline={!isOnline || isRoutesOffline}
+              offlineCachedAt={offlineCachedAt}
+              deletingIds={deletingRouteIds}
+              onShareRoute={setShareRouteTarget}
+              onDeleteRoute={handleDeleteSavedRoute}
+              onOpenMap={isOnline && !isRoutesOffline ? setMapRoute : undefined}
+              onBack={() => setShowSavedRoutes(false)}
+            />
           </div>
         ):(
       <div className="app-shell">
@@ -306,6 +579,12 @@ function App() {
             </div>
           )}
 
+          {saveRouteError && (
+            <div className="placeholder-card error-card">
+              <p>⚠️ {saveRouteError}</p>
+            </div>
+          )}
+
           {!loading && searched && !error && results.length === 0 && (
             <div className="placeholder-card">
               <h2>Nincs találat</h2>
@@ -319,84 +598,16 @@ function App() {
                 {results.length} találat
               </h2>
               {results.map((r, idx) => {
-                const transfersCount = r.transfers ?? (r.legs ? r.legs.length - 1 : 0);
-                const legsToRender = r.legs && r.legs.length > 0 ? r.legs : [r];
-                const departureTime = formatDisplayTime(r.departure_time);
-                const arrivalTime = formatDisplayTime(r.arrival_time);
-
+                const routeKey = getRouteKey(r);
                 return (
-                  <div key={idx} className="result-card">
-                    {/* Összesített fejléc (különösen hasznos átszállás esetén) */}
-                    <div className="result-journey-summary">
-                      <div className="journey-total-time">
-                        <span className="journey-time-main">{departureTime} → {arrivalTime}</span>
-                        <span className="journey-station-sub">{r.origin_station} → {r.destination_station}</span>
-                      </div>
-                      <div className="journey-badges">
-                        {r.bikes_allowed === 1 && <span className="accessibility-badge" title="Kerékpárszállítás megengedett">🚲</span>}
-                        {r.wheelchair_accessible === 1 && <span className="accessibility-badge" title="Akadálymentes jármű">♿</span>}
-                        <span className={`result-transfer-badge ${transfersCount === 0 ? "direct" : "transfer"}`}>
-                          {transfersCount === 0 ? "Közvetlen" : `${transfersCount} átszállás`}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="open-map-btn"
-                        onClick={() => setMapRoute(r)}
-                      >
-                        🗺️ Térkép megnyitása
-                      </button>
-                    </div>
-
-                    {/* Szakaszok (legs) listázása */}
-                    <div className="result-legs-list">
-                      {legsToRender.map((leg, legIdx) => {
-                        const mode = MODE_LABELS[leg.transport_mode] ?? { label: leg.transport_mode, icon: "🚏" };
-                        const legDepartureTime = formatDisplayTime(leg.departure_time);
-                        const legArrivalTime = formatDisplayTime(leg.arrival_time);
-                        return (
-                          <div key={legIdx} className="result-leg-wrapper">
-                            {legIdx > 0 && (
-                              <div className="result-transfer-divider">
-                                <span className="transfer-icon">🔄</span>
-                                <span className="transfer-text">
-                                  Átszállás: <strong>{leg.transfer_station || leg.origin_station}</strong>
-                                  {leg.walk_seconds_before ? ` (~${Math.round(leg.walk_seconds_before / 60)} perc séta / csatlakozás)` : ""}
-                                </span>
-                              </div>
-                            )}
-
-                            <div className="result-leg-item">
-                              <div className="result-header">
-                                <span className="result-icon">{mode.icon}</span>
-                                <span className="result-route-name">{leg.route_short_name}</span>
-                                {leg.bikes_allowed === 1 && (
-                                  <span className="accessibility-icon" title="Kerékpárszállítás megengedett">🚲</span>
-                                )}
-                                {leg.wheelchair_accessible === 1 && (
-                                  <span className="accessibility-icon" title="Akadálymentes jármű">♿</span>
-                                )}
-                                <span className="result-mode-badge">{mode.label}</span>
-                              </div>
-                              <p className="result-long-name">{leg.route_long_name}</p>
-                              <div className="result-times">
-                                <div className="result-stop">
-                                  <span className="time">{legDepartureTime}</span>
-                                  <span className="station">{leg.origin_station}</span>
-                                </div>
-                                <span className="result-arrow">→</span>
-                                <div className="result-stop">
-                                  <span className="time">{legArrivalTime}</span>
-                                  <span className="station">{leg.destination_station}</span>
-                                </div>
-                              </div>
-                              <p className="result-operator">🏢 {leg.operator}</p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <RouteResultCard
+                    key={`${routeKey}-${idx}`}
+                    route={r}
+                    onOpenMap={isOnline && !isRoutesOffline ? setMapRoute : undefined}
+                    onSave={accessToken ? handleSaveRoute : undefined}
+                    isSaved={savedRouteKeys.has(routeKey)}
+                    isSaving={Boolean(savingRouteKeys[routeKey])}
+                  />
                 );
               })}
             </div>
@@ -405,6 +616,11 @@ function App() {
       </div>
       )}
       <RouteMapModal route={mapRoute} onClose={() => setMapRoute(null)} />
+      <ShareRouteModal
+        routeItem={shareRouteTarget}
+        accessToken={accessToken}
+        onClose={() => setShareRouteTarget(null)}
+      />
     </>
   );
 }
